@@ -122,6 +122,9 @@ function ip_deny_country_ip_in_range(String $ip):bool {
     if (strpos($_cidr, '/') !== FALSE) {
       $_ip = ip2long($ip);
       list ($_net, $_mask) = explode('/', $_cidr, 2);
+      if ($_mask > 32) { // to avoid "ArithmeticError: Bit shift by negative number"
+        $_mask = 32;
+      }
       $_ip_net = ip2long($_net);
       $_ip_mask = ~((1 << (32 - $_mask)) - 1);
 
