@@ -78,7 +78,7 @@ function ip_deny_country_boot() {
       $abuse_ipdb_link = 'Check status of this IP in <a href="https://www.abuseipdb.com/check/' . $ip . '" target="_blank">AbuseIPDB</a>';
       watchdog(
         'ip_deny_country',
-        'Rejected request from denied country, IP: ' . $ip . '. ' . $abuse_ipdb_link,
+        'Reject: denied country, IP: ' . $ip . '. ' . $abuse_ipdb_link,
         NULL,
         WATCHDOG_WARNING);
     }
@@ -108,33 +108,92 @@ function ip_deny_country_denied (String $ip):bool {
  * @return bool
  */
 function ip_deny_country_ip_in_range(String $ip):bool {
-  $in_range  = FALSE;
-  $range     = array();
-
   $config = config('ip_deny_country.settings');
   $file_path = $config->get('public_files_path') . '/ip_deny_country_combined_zones/combined_zones';
 
-  if (file_exists($file_path)) {
-    $range = file($file_path, FILE_SKIP_EMPTY_LINES | FILE_IGNORE_NEW_LINES);
+  // Validate IPv4
+  $ip_long = ip2long($ip);
+  if ($ip_long === false) {
+    // watchdog('ip_deny_country', 'Invalid IPv4 address: @ip', ['@ip' => $ip], WATCHDOG_WARNING);
+    return false;
   }
-  // Assuming we have an array of CIDRs, not IPs
-  foreach ($range as $_cidr) {
-    if (strpos($_cidr, '/') !== FALSE) {
-      $_ip = ip2long($ip);
-      list ($_net, $_mask) = explode('/', $_cidr, 2);
-      if ($_mask > 32) { // to avoid "ArithmeticError: Bit shift by negative number"
-        $_mask = 32;
-      }
-      $_ip_net = ip2long($_net);
-      $_ip_mask = ~((1 << (32 - $_mask)) - 1);
 
-      if ($in_range = ($_ip & $_ip_mask) == ($_ip_net & $_ip_mask)) {
-        break;
+  if (!is_readable($file_path)) {
+    // watchdog('ip_deny_country', 'Combined zones file missing or unreadable: @path', ['@path' => $file_path], WATCHDOG_ERROR);
+    return false;
+  }
+
+  $fh = fopen($file_path, 'r');
+  if ($fh === false) {
+    // watchdog('ip_deny_country', 'Failed to open combined zones file: @path', ['@path' => $file_path], WATCHDOG_ERROR);
+    return false;
+  }
+
+  $ip_int = (int) sprintf('%u', $ip_long);
+
+  while (($line = fgets($fh)) !== false) {
+    $line = trim($line);
+    if ($line === '' || $line[0] === '#') {
+      continue;
+    }
+
+    // Strip trailing comments: "1.2.3.0/24 # note"
+    $hash_pos = strpos($line, '#');
+    if ($hash_pos !== false) {
+      $line = trim(substr($line, 0, $hash_pos));
+      if ($line === '') {
+        continue;
       }
+    }
+
+    // Expect "a.b.c.d/m"
+    $slash_pos = strpos($line, '/');
+    if ($slash_pos === false) {
+      continue;
+    }
+
+    $net = trim(substr($line, 0, $slash_pos));
+    $mask_str = trim(substr($line, $slash_pos + 1));
+
+    // Validate mask is integer 0..32
+    if ($mask_str === '' || !ctype_digit($mask_str)) {
+      continue;
+    }
+    $mask = (int) $mask_str;
+    if ($mask < 0)  {
+      $mask = 0;
+    }
+    if ($mask > 32) {
+      $mask = 32;
+    }
+
+    $net_long = ip2long($net);
+    if ($net_long === false) {
+      continue;
+    }
+
+    // Build a safe 32-bit mask (avoid shifting by 32).
+    // /0 => 0x00000000 ; /32 => 0xFFFFFFFF
+    if ($mask === 0) {
+      $mask32 = 0;
+    }
+    elseif ($mask === 32) {
+      $mask32 = 0xFFFFFFFF;
+    }
+    else {
+      $mask32 = (0xFFFFFFFF << (32 - $mask)) & 0xFFFFFFFF;
+    }
+
+    $net_int = (int) sprintf('%u', $net_long);
+
+    if ((($ip_int & $mask32) === ($net_int & $mask32))) {
+      fclose($fh);
+      return true;
     }
   }
 
-  return $in_range;
+  fclose($fh);
+  return false;
 }
 
 /**

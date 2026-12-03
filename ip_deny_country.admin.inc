@@ -138,21 +138,35 @@ function ip_deny_country_form($form, &$form_state) {
 
 /**
  * Implements hook_form_alter().
- *
  */
 function ip_deny_country_form_alter(&$form, &$form_state, $form_id) {
-  // Disable the checkbox that denies the current user country.
-  if ($form_id == 'ip_deny_country_form') {
-    $ip = check_plain(ip_address());
-    $ip_data = json_decode(file_get_contents("http://www.geoplugin.net/json.gp?ip=" . $ip));
-    if ($ip_data && is_string($ip_data->geoplugin_countryCode)) {
-      $country_code = strtolower($ip_data->geoplugin_countryCode);
-      $form['cfs']['countries'][$country_code]['#states'] = array(
-        'disabled' => array(
-          ':input[name="access_restriction"]' => array('value' => 'deny'),
-        ),
-      );
-    }
+  if ($form_id != 'ip_deny_country_form') {
+    return;
+  }
+
+  // Determine the current user's country.
+  $url = 'https://api.country.is/' . rawurlencode(ip_address());
+  $response = backdrop_http_request($url, array('timeout' => 3));
+
+  if (!isset($response->code) || $response->code != 200 || empty($response->data)) {
+    return;
+  }
+
+  $ip_data = json_decode($response->data);
+
+  if (empty($ip_data->country) || !is_string($ip_data->country)) {
+    return;
+  }
+
+  // Disable the checkbox that denies the current user's country.
+  $country_code = strtolower($ip_data->country);
+
+  if (isset($form['cfs']['countries']['#options'][$country_code])) {
+    $form['cfs']['countries'][$country_code]['#states'] = array(
+      'disabled' => array(
+        ':input[name="access_restriction"]' => array('value' => 'deny'),
+      ),
+    );
   }
 }
 

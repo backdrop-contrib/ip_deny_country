@@ -50,8 +50,7 @@ Powered by IPDENY.COM IP database (http://www.ipdeny.com).  [Copyright Notice](h
 The 'includes/countries.php' file is taken from https://stefangabos.github.io/world_countries/ where it is published
 under the GNU LESSER GENERAL PUBLIC LICENSE Version 3.
 
-Service from http://www.geoplugin.net/json.gp is used to get the country information
-of the currently logged in user to avoid self-blocking.
+The [Country.is](https://country.is/) service is used to determine the country of the current administrator's IP address to prevent accidental self-blocking.
 
 Issues
 ------
